@@ -1,6 +1,7 @@
 import { Navigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { jwtDecode } from "jwt-decode";
+import { PageLoader } from "./ui/Spinner";
 
 export const ProtectedRoute = ({ children, adminOnly = false }) => {
  
@@ -31,7 +32,7 @@ export const ProtectedRoute = ({ children, adminOnly = false }) => {
     }
   }, [token, adminOnly]);
 
-  if (isAuthorized === null) return <p>Loading...</p>;
+  if (isAuthorized === null) return <PageLoader />;
 
   if (isAuthorized === false) return <Navigate to="/signin" />;
   if (isAuthorized === "unauthorized") return <Navigate to="/" />;

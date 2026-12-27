@@ -4,9 +4,30 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend, LineChart, Line, CartesianGrid,
 } from "recharts";
+import { CalendarCheck, CircleParking, DollarSign, Plus, Trash2, TrendingUp } from "lucide-react";
 
 import { API_URL } from "../config";
-const COLORS = ["#22c55e", "#ef4444", "#3b82f6", "#f59e0b", "#8b5cf6"];
+import { CHART_COLORS, COLORS } from "../theme";
+import { Page, PageHeader, SectionTitle } from "../components/ui/Page";
+import { Card } from "../components/ui/Card";
+import { Button } from "../components/ui/Button";
+import { Field } from "../components/ui/Field";
+import { Badge } from "../components/ui/Badge";
+import { statusTone } from "../components/ui/statusTone";
+import { StatCard } from "../components/ui/StatCard";
+import { DataTable } from "../components/ui/DataTable";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
+import { useToast } from "../components/ui/toastContext";
+
+const fmt = (d) => new Date(d).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+
+const TICK = { fontSize: 11, fill: COLORS.muted };
+const TOOLTIP_STYLE = {
+  borderRadius: 12,
+  border: `1px solid ${COLORS.line}`,
+  boxShadow: "0 12px 40px rgba(31, 36, 48, 0.16)",
+  fontSize: 12,
+};
 
 export default function AdminDashboard() {
   const [spots, setSpots] = useState([]);
@@ -16,6 +37,10 @@ export default function AdminDashboard() {
   const [spotNumber, setSpotNumber] = useState("");
   const [lat, setLat] = useState("");
   const [lng, setLng] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [spotToDelete, setSpotToDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const toast = useToast();
 
   const token = localStorage.getItem("token");
   const headers = { headers: { Authorization: `Bearer ${token}` } };
@@ -34,41 +59,54 @@ export default function AdminDashboard() {
       setPayments(paymentsRes.data);
     } catch (err) {
       console.error("Admin Dashboard Load Error:", err);
+      toast.error("Couldn't load dashboard data.");
     }
   };
 
-  const handleAddSpot = async () => {
+  const handleAddSpot = async (e) => {
+    e.preventDefault();
+    setAdding(true);
     try {
       await axios.post(
         `${API_URL}/api/parking/add`,
         { lotNumber, spotNumber, lat: parseFloat(lat), lng: parseFloat(lng) },
         headers
       );
-      alert("New spot added!");
+      toast.success("New spot added.");
       setLotNumber(""); setSpotNumber(""); setLat(""); setLng("");
       fetchAll();
     } catch (err) {
-      alert("Error adding spot: " + err.response?.data?.message);
+      toast.error(err.response?.data?.message || "Couldn't add the spot.");
+    } finally {
+      setAdding(false);
     }
   };
 
-  const handleDeleteSpot = async (id) => {
-    if (!window.confirm("Delete this parking spot?")) return;
+  const handleDeleteSpot = async () => {
+    if (!spotToDelete) return;
+    setDeleting(true);
     try {
-      await axios.delete(`${API_URL}/api/parking/delete/${id}`, headers);
+      await axios.delete(`${API_URL}/api/parking/delete/${spotToDelete._id}`, headers);
+      toast.success("Spot deleted.");
       fetchAll();
     } catch (err) {
-      alert("Failed to delete spot.", err);
+      console.error("Delete spot failed:", err);
+      toast.error("Failed to delete spot.");
+    } finally {
+      setDeleting(false);
+      setSpotToDelete(null);
     }
   };
 
   // --- Analytics computations ---
 
+  const availableCount = useMemo(() => spots.filter((s) => s.isAvailable).length, [spots]);
+
   // Occupancy: available vs occupied
   const occupancyData = useMemo(() => [
-    { name: "Available", value: spots.filter((s) => s.isAvailable).length },
-    { name: "Occupied", value: spots.filter((s) => !s.isAvailable).length },
-  ], [spots]);
+    { name: "Available", value: availableCount },
+    { name: "Occupied", value: spots.length - availableCount },
+  ], [spots, availableCount]);
 
   // Revenue by day (last 7 days)
   const revenueByDay = useMemo(() => {
@@ -103,186 +141,140 @@ export default function AdminDashboard() {
     [payments]
   );
 
+  const spotColumns = [
+    { key: "lotNumber", header: "Lot" },
+    { key: "spotNumber", header: "Spot" },
+    {
+      key: "status",
+      header: "Status",
+      render: (s) => <Badge tone={s.isAvailable ? "success" : "neutral"}>{s.isAvailable ? "Available" : "Occupied"}</Badge>,
+    },
+    { key: "reservedBy", header: "Reserved by", render: (s) => s.reservedBy ?? "–" },
+    { key: "lat", header: "Lat", className: "tabular", render: (s) => s.lat.toFixed(5) },
+    { key: "lng", header: "Lng", className: "tabular", render: (s) => s.lng.toFixed(5) },
+    {
+      key: "action",
+      header: "",
+      render: (s) => (
+        <Button variant="ghost" size="sm" icon aria-label={`Delete spot ${s.spotNumber}`} onClick={() => setSpotToDelete(s)}>
+          <Trash2 className="h-4 w-4 text-danger" strokeWidth={1.75} aria-hidden="true" />
+        </Button>
+      ),
+    },
+  ];
+
+  const reservationColumns = [
+    { key: "user", header: "User", render: (r) => r.userId?.email },
+    { key: "spot", header: "Spot", render: (r) => r.spotId?.spotNumber },
+    { key: "status", header: "Status", render: (r) => <Badge tone={statusTone(r.status)}>{r.status}</Badge> },
+    { key: "start", header: "Start", className: "whitespace-nowrap", render: (r) => fmt(r.startTime) },
+    { key: "end", header: "End", className: "whitespace-nowrap", render: (r) => fmt(r.endTime) },
+  ];
+
+  const paymentColumns = [
+    { key: "user", header: "User", render: (p) => p.userId?.email },
+    { key: "amount", header: "Amount", className: "tabular font-semibold", render: (p) => `$${p.amount}` },
+    { key: "method", header: "Method", className: "capitalize", render: (p) => p.paymentMethod },
+    { key: "status", header: "Status", render: (p) => <Badge tone={statusTone(p.status)}>{p.status}</Badge> },
+    { key: "time", header: "Time", className: "whitespace-nowrap", render: (p) => fmt(p.timestamp) },
+  ];
+
   return (
-    <div className="p-6">
-      <h1 className="text-3xl font-bold mb-6">Admin Dashboard</h1>
+    <Page>
+      <PageHeader title="Admin dashboard" description="Spots, reservations and revenue at a glance." />
 
       {/* Summary cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-        {[
-          { label: "Total Spots", value: spots.length, color: "bg-blue-50 border-blue-200" },
-          { label: "Available", value: spots.filter((s) => s.isAvailable).length, color: "bg-green-50 border-green-200" },
-          { label: "Reservations", value: reservations.length, color: "bg-purple-50 border-purple-200" },
-          { label: "Total Revenue", value: `$${totalRevenue.toFixed(2)}`, color: "bg-yellow-50 border-yellow-200" },
-        ].map(({ label, value, color }) => (
-          <div key={label} className={`p-4 rounded-lg border ${color}`}>
-            <p className="text-sm text-gray-500">{label}</p>
-            <p className="text-2xl font-bold text-gray-800">{value}</p>
-          </div>
-        ))}
+      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
+        <StatCard icon={CircleParking} label="Total spots" value={spots.length} />
+        <StatCard icon={CalendarCheck} label="Available" value={availableCount} hint={`${spots.length - availableCount} occupied`} />
+        <StatCard icon={TrendingUp} label="Reservations" value={reservations.length} />
+        <StatCard icon={DollarSign} label="Revenue" value={`$${totalRevenue.toFixed(2)}`} />
       </div>
 
-      {/* Charts row */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-
-        {/* Revenue line chart */}
-        <div className="md:col-span-2 bg-white border rounded-lg p-4">
-          <h2 className="text-lg font-semibold mb-3">Revenue (Last 7 Days)</h2>
-          <ResponsiveContainer width="100%" height={200}>
-            <LineChart data={revenueByDay}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="date" tick={{ fontSize: 11 }} />
-              <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => `$${v}`} />
-              <Tooltip formatter={(v) => [`$${v.toFixed(2)}`, "Revenue"]} />
-              <Line type="monotone" dataKey="revenue" stroke="#3b82f6" strokeWidth={2} dot={{ r: 3 }} />
+      {/* Charts */}
+      <div className="mb-8 grid grid-cols-1 gap-4 md:grid-cols-3">
+        <Card className="md:col-span-2">
+          <SectionTitle>Revenue, last 7 days</SectionTitle>
+          <ResponsiveContainer width="100%" height={220}>
+            <LineChart data={revenueByDay} margin={{ top: 5, right: 8, left: -12, bottom: 0 }}>
+              <CartesianGrid stroke={COLORS.line} vertical={false} />
+              <XAxis dataKey="date" tick={TICK} axisLine={false} tickLine={false} />
+              <YAxis tick={TICK} axisLine={false} tickLine={false} tickFormatter={(v) => `$${v}`} />
+              <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v) => [`$${v.toFixed(2)}`, "Revenue"]} />
+              <Line type="monotone" dataKey="revenue" stroke={COLORS.brand} strokeWidth={2.5} dot={{ r: 3, fill: COLORS.brand, strokeWidth: 0 }} activeDot={{ r: 5 }} />
             </LineChart>
           </ResponsiveContainer>
-        </div>
+        </Card>
 
-        {/* Occupancy pie chart */}
-        <div className="bg-white border rounded-lg p-4">
-          <h2 className="text-lg font-semibold mb-3">Spot Occupancy</h2>
-          <ResponsiveContainer width="100%" height={200}>
+        <Card>
+          <SectionTitle>Spot occupancy</SectionTitle>
+          <ResponsiveContainer width="100%" height={220}>
             <PieChart>
-              <Pie data={occupancyData} cx="50%" cy="50%" outerRadius={70} dataKey="value" label={({ name, value }) => `${name}: ${value}`} labelLine={false}>
-                {occupancyData.map((_, i) => (
-                  <Cell key={i} fill={COLORS[i % COLORS.length]} />
-                ))}
+              <Pie data={occupancyData} cx="50%" cy="46%" innerRadius={48} outerRadius={72} paddingAngle={3} dataKey="value" stroke="none">
+                <Cell fill={COLORS.available} />
+                <Cell fill={COLORS.occupied} />
               </Pie>
-              <Legend />
+              <Tooltip contentStyle={TOOLTIP_STYLE} />
+              <Legend iconType="circle" iconSize={8} />
             </PieChart>
           </ResponsiveContainer>
-        </div>
+        </Card>
 
-        {/* Reservations by status bar chart */}
-        <div className="md:col-span-3 bg-white border rounded-lg p-4">
-          <h2 className="text-lg font-semibold mb-3">Reservations by Status</h2>
-          <ResponsiveContainer width="100%" height={160}>
-            <BarChart data={reservationsByStatus} layout="vertical">
-              <XAxis type="number" tick={{ fontSize: 11 }} />
-              <YAxis type="category" dataKey="status" tick={{ fontSize: 11 }} width={80} />
-              <Tooltip />
-              <Bar dataKey="count" fill="#8b5cf6" radius={[0, 4, 4, 0]} />
+        <Card className="md:col-span-3">
+          <SectionTitle>Reservations by status</SectionTitle>
+          <ResponsiveContainer width="100%" height={Math.max(120, reservationsByStatus.length * 44 + 20)}>
+            <BarChart data={reservationsByStatus} layout="vertical" margin={{ top: 0, right: 8, left: 0, bottom: 0 }}>
+              <XAxis type="number" tick={TICK} axisLine={false} tickLine={false} allowDecimals={false} />
+              <YAxis type="category" dataKey="status" tick={TICK} axisLine={false} tickLine={false} width={84} />
+              <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: COLORS.line, opacity: 0.5 }} />
+              <Bar dataKey="count" radius={[0, 8, 8, 0]} barSize={18}>
+                {reservationsByStatus.map((_, i) => (
+                  <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
+                ))}
+              </Bar>
             </BarChart>
           </ResponsiveContainer>
-        </div>
+        </Card>
       </div>
 
       {/* Add New Spot */}
-      <div className="mb-8 p-4 border rounded bg-gray-50">
-        <h2 className="text-xl font-semibold mb-2">Add New Parking Spot</h2>
-        <div className="flex flex-wrap gap-2">
-          {[
-            { value: lotNumber, setter: setLotNumber, placeholder: "Lot Number" },
-            { value: spotNumber, setter: setSpotNumber, placeholder: "Spot Number" },
-            { value: lat, setter: setLat, placeholder: "Latitude" },
-            { value: lng, setter: setLng, placeholder: "Longitude" },
-          ].map(({ value, setter, placeholder }) => (
-            <input
-              key={placeholder}
-              className="border p-2 rounded"
-              value={value}
-              onChange={(e) => setter(e.target.value)}
-              placeholder={placeholder}
-            />
-          ))}
-          <button
-            onClick={handleAddSpot}
-            className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-800"
-          >
-            Add Spot
-          </button>
-        </div>
-      </div>
+      <SectionTitle>Add a parking spot</SectionTitle>
+      <Card className="mb-8">
+        <form onSubmit={handleAddSpot} className="grid grid-cols-2 gap-3 lg:grid-cols-5 lg:items-end">
+          <Field label="Lot number" value={lotNumber} onChange={(e) => setLotNumber(e.target.value)} placeholder="A" required />
+          <Field label="Spot number" value={spotNumber} onChange={(e) => setSpotNumber(e.target.value)} placeholder="12" required />
+          <Field label="Latitude" value={lat} onChange={(e) => setLat(e.target.value)} placeholder="49.0239" inputMode="decimal" required />
+          <Field label="Longitude" value={lng} onChange={(e) => setLng(e.target.value)} placeholder="-122.2847" inputMode="decimal" required />
+          <Button type="submit" loading={adding} className="col-span-2 lg:col-span-1">
+            <Plus className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+            Add spot
+          </Button>
+        </form>
+      </Card>
 
-      {/* Spot Table */}
+      <SectionTitle>All parking spots</SectionTitle>
       <div className="mb-8">
-        <h2 className="text-xl font-semibold mb-2">All Parking Spots</h2>
-        <table className="w-full border text-sm">
-          <thead className="bg-gray-200">
-            <tr>
-              <th className="p-2">Lot</th>
-              <th className="p-2">Spot</th>
-              <th className="p-2">Status</th>
-              <th className="p-2">Reserved By</th>
-              <th className="p-2">Lat</th>
-              <th className="p-2">Lng</th>
-              <th className="p-2">Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {spots.map((spot) => (
-              <tr key={spot._id} className="border-t">
-                <td className="p-2">{spot.lotNumber}</td>
-                <td className="p-2">{spot.spotNumber}</td>
-                <td className="p-2">{spot.isAvailable ? "✅ Available" : "❌ Occupied"}</td>
-                <td className="p-2">{spot.reservedBy ?? "-"}</td>
-                <td className="p-2">{spot.lat.toFixed(5)}</td>
-                <td className="p-2">{spot.lng.toFixed(5)}</td>
-                <td className="p-2">
-                  <button onClick={() => handleDeleteSpot(spot._id)} className="text-red-500 hover:underline">
-                    Delete
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <DataTable columns={spotColumns} rows={spots} empty="No parking spots yet." />
       </div>
 
-      {/* Reservations Table */}
+      <SectionTitle>Reservations</SectionTitle>
       <div className="mb-8">
-        <h2 className="text-xl font-semibold mb-2">Active Reservations</h2>
-        <table className="w-full border text-sm">
-          <thead className="bg-gray-200">
-            <tr>
-              <th className="p-2">User</th>
-              <th className="p-2">Spot</th>
-              <th className="p-2">Status</th>
-              <th className="p-2">Start</th>
-              <th className="p-2">End</th>
-            </tr>
-          </thead>
-          <tbody>
-            {reservations.map((res) => (
-              <tr key={res._id} className="border-t">
-                <td className="p-2">{res.userId?.email}</td>
-                <td className="p-2">{res.spotId?.spotNumber}</td>
-                <td className="p-2">{res.status}</td>
-                <td className="p-2">{new Date(res.startTime).toLocaleString()}</td>
-                <td className="p-2">{new Date(res.endTime).toLocaleString()}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <DataTable columns={reservationColumns} rows={reservations} empty="No reservations yet." />
       </div>
 
-      {/* Payments Table */}
-      <div>
-        <h2 className="text-xl font-semibold mb-2">Payments</h2>
-        <table className="w-full border text-sm">
-          <thead className="bg-gray-200">
-            <tr>
-              <th className="p-2">User</th>
-              <th className="p-2">Amount</th>
-              <th className="p-2">Method</th>
-              <th className="p-2">Status</th>
-              <th className="p-2">Time</th>
-            </tr>
-          </thead>
-          <tbody>
-            {payments.map((p) => (
-              <tr key={p._id} className="border-t">
-                <td className="p-2">{p.userId?.email}</td>
-                <td className="p-2">${p.amount}</td>
-                <td className="p-2">{p.paymentMethod}</td>
-                <td className="p-2">{p.status}</td>
-                <td className="p-2">{new Date(p.timestamp).toLocaleString()}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
+      <SectionTitle>Payments</SectionTitle>
+      <DataTable columns={paymentColumns} rows={payments} empty="No payments yet." />
+
+      <ConfirmDialog
+        open={!!spotToDelete}
+        title="Delete this spot?"
+        message={spotToDelete ? `Lot ${spotToDelete.lotNumber}, spot ${spotToDelete.spotNumber} will be removed from the map.` : ""}
+        confirmLabel="Delete"
+        tone="danger"
+        loading={deleting}
+        onConfirm={handleDeleteSpot}
+        onCancel={() => setSpotToDelete(null)}
+      />
+    </Page>
   );
 }
