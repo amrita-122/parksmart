@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { PageLoader } from "../components/ui/Spinner";
 
 // Landing page for the backend's redirect-based Google login: reads the token
 // from the URL fragment, stores it and goes home.
@@ -17,5 +18,5 @@ export default function GoogleCallback() {
     }
   }, [navigate]);
 
-  return <p className="p-6">Signing you in...</p>;
+  return <PageLoader label="Signing you in…" fullScreen />;
 }

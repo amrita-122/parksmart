@@ -2,7 +2,68 @@
 @tailwind components;
 @tailwind utilities;
 
-.map {
-    width: 100vw;
-    height: 97vh;
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
   }
+
+  body {
+    @apply bg-page font-sans text-ink antialiased;
+  }
+
+  /* One visible focus style for every interactive element */
+  :focus-visible {
+    @apply outline-none ring-2 ring-brand ring-offset-2 ring-offset-white;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer utilities {
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Google Places autocomplete dropdown, restyled to match the app */
+.pac-container {
+  margin-top: 8px;
+  border: 1px solid #ECEEF2;
+  border-radius: 16px;
+  box-shadow: 0 12px 40px rgba(31, 36, 48, 0.16);
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  overflow: hidden;
+}
+.pac-item {
+  padding: 8px 14px;
+  border-top: 1px solid #ECEEF2;
+  color: #6B7280;
+  cursor: pointer;
+}
+.pac-item:hover {
+  background: #F5F6F8;
+}
+.pac-item-query {
+  color: #1F2430;
+  font-size: 14px;
+}
+.pac-icon {
+  display: none;
+}

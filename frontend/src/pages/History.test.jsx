@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import axios from "axios";
 import History from "./History";
 
@@ -19,7 +20,7 @@ describe("History", () => {
           : [{ _id: "p1", amount: 5, paymentMethod: "card", status: "completed", timestamp: "2026-01-01T09:00:00Z" }],
       })
     );
-    render(<History />);
+    render(<MemoryRouter><History /></MemoryRouter>);
 
     expect(await screen.findByText("7", { exact: false })).toBeInTheDocument();
     expect(screen.getByText("card", { exact: false })).toBeInTheDocument();
@@ -30,7 +31,7 @@ describe("History", () => {
 
   it("shows empty states when there is no history", async () => {
     axios.get.mockResolvedValue({ data: [] });
-    render(<History />);
+    render(<MemoryRouter><History /></MemoryRouter>);
     expect(await screen.findByText("No reservations found.")).toBeInTheDocument();
     expect(screen.getByText("No payments found.")).toBeInTheDocument();
   });

@@ -1,14 +1,23 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { API_URL } from "../config";
+import { PRICE_PER_HOUR } from "../constants";
+import { Page, PageHeader } from "../components/ui/Page";
+import { Card } from "../components/ui/Card";
+import { Button } from "../components/ui/Button";
+import { Field, SelectField } from "../components/ui/Field";
+import { useToast } from "../components/ui/toastContext";
 
 export default function Reserve() {
   const [spots, setSpots] = useState([]);
-  const [selectedSpot, setSelectedSpot] = useState("");
+  const [searchParams] = useSearchParams();
+  const [selectedSpot, setSelectedSpot] = useState(searchParams.get("spotId") || "");
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
+  const [errors, setErrors] = useState({});
   const navigate = useNavigate();
+  const toast = useToast();
   const token = localStorage.getItem("token");
 
   useEffect(() => {
@@ -17,35 +26,43 @@ export default function Reserve() {
         const res = await axios.get(`${API_URL}/api/parking/all`, {
           headers: { Authorization: `Bearer ${token}` },
         });
-        setSpots(res.data.filter((s) => s.isAvailable));
+        const free = res.data.filter((s) => s.isAvailable);
+        setSpots(free);
+        // A spot picked on the map may have been taken since: don't leave it selected.
+        const wanted = searchParams.get("spotId");
+        if (wanted && !free.some((s) => s._id === wanted)) {
+          toast.error("That spot is no longer available. Please choose another.");
+          setSelectedSpot((cur) => (cur === wanted ? "" : cur));
+        }
       } catch {
-        alert("Failed to load spots.");
+        toast.error("Couldn't load parking spots. Please try again.");
       }
     };
     fetchSpots();
-  }, [token]);
+  }, [token]); // eslint-disable-line react-hooks/exhaustive-deps -- toast and searchParams are read once on load
 
-  const handleContinueToPayment = () => {
-    if (!selectedSpot || !startTime || !endTime) {
-      alert("Please select all fields");
-      return;
+  const durationInHours =
+    startTime && endTime && new Date(endTime) > new Date(startTime)
+      ? Math.ceil((new Date(endTime) - new Date(startTime)) / (60 * 60 * 1000))
+      : 0;
+  const amount = durationInHours * PRICE_PER_HOUR;
+
+  const handleContinueToPayment = (e) => {
+    e.preventDefault();
+    const next = {};
+    if (!selectedSpot) next.spot = "Choose a spot.";
+    if (!startTime) next.start = "Choose a start time.";
+    if (!endTime) next.end = "Choose an end time.";
+
+    if (startTime) {
+      const start = new Date(startTime);
+      const max = new Date(Date.now() + 20 * 60 * 1000);
+      if (start > max) next.start = "Reservation must start within 20 minutes from now.";
+      else if (endTime && new Date(endTime) <= start) next.end = "End time must be after the start time.";
     }
 
-    const start = new Date(startTime);
-    const now = new Date();
-    const max = new Date(now.getTime() + 20 * 60 * 1000);
-    if (start > max) {
-      alert("Reservation must start within 20 minutes from now.");
-      return;
-    }
-
-    if (new Date(endTime) <= start) {
-      alert("End time must be after the start time.");
-      return;
-    }
-
-    const durationInHours = Math.ceil((new Date(endTime) - start) / (60 * 60 * 1000));
-    const amount = durationInHours * 5; // display only; the server computes the real price
+    setErrors(next);
+    if (Object.keys(next).length) return;
 
     navigate("/payment", {
       state: {
@@ -58,43 +75,58 @@ export default function Reserve() {
   };
 
   return (
-    <div className="p-6">
-      <h2 className="text-2xl font-bold mb-4">Reserve a Parking Spot</h2>
+    <Page narrow>
+      <PageHeader title="Reserve a spot" description="Pick a free spot and the time you need it." />
 
-      <label>Available Spots:</label>
-      <select
-        className="w-full border p-2 mb-4"
-        value={selectedSpot}
-        onChange={(e) => setSelectedSpot(e.target.value)}
-      >
-        <option value="">-- Select Spot --</option>
-        {spots.map((spot) => (
-          <option key={spot._id} value={spot._id}>
-            {spot.lotNumber} - {spot.spotNumber}
-          </option>
-        ))}
-      </select>
+      <Card>
+        <form onSubmit={handleContinueToPayment} noValidate className="space-y-4">
+          <SelectField
+            label="Available spots"
+            value={selectedSpot}
+            error={errors.spot}
+            onChange={(e) => setSelectedSpot(e.target.value)}
+          >
+            <option value="">Select a spot</option>
+            {spots.map((spot) => (
+              <option key={spot._id} value={spot._id}>
+                Lot {spot.lotNumber} · Spot {spot.spotNumber}
+              </option>
+            ))}
+          </SelectField>
 
-      <label>Start Time:</label>
-      <input
-        type="datetime-local"
-        className="w-full border p-2 mb-4"
-        onChange={(e) => setStartTime(e.target.value)}
-      />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              label="Start time"
+              type="datetime-local"
+              value={startTime}
+              error={errors.start}
+              hint="Must start within 20 minutes."
+              onChange={(e) => setStartTime(e.target.value)}
+            />
+            <Field
+              label="End time"
+              type="datetime-local"
+              value={endTime}
+              error={errors.end}
+              onChange={(e) => setEndTime(e.target.value)}
+            />
+          </div>
 
-      <label>End Time:</label>
-      <input
-        type="datetime-local"
-        className="w-full border p-2 mb-4"
-        onChange={(e) => setEndTime(e.target.value)}
-      />
+          <div className="flex items-center justify-between rounded-xl bg-field px-4 py-3">
+            <div>
+              <p className="text-sm font-medium text-ink">Estimated total</p>
+              <p className="text-xs text-muted">
+                ${PRICE_PER_HOUR}/hour{durationInHours ? ` · ${durationInHours} hour${durationInHours > 1 ? "s" : ""}` : ""}
+              </p>
+            </div>
+            <p className="tabular text-2xl font-bold text-ink">${amount}</p>
+          </div>
 
-      <button
-        onClick={handleContinueToPayment}
-        className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700"
-      >
-        Continue to Payment
-      </button>
-    </div>
+          <Button type="submit" size="lg" fullWidth>
+            Continue to payment
+          </Button>
+        </form>
+      </Card>
+    </Page>
   );
 }
