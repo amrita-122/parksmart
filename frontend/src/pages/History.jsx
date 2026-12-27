@@ -1,10 +1,23 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import axios from "axios";
+import { ParkingSquare, Receipt } from "lucide-react";
 import { API_URL } from "../config";
+import { Page, PageHeader, SectionTitle } from "../components/ui/Page";
+import { Card, IconTile } from "../components/ui/Card";
+import { Button } from "../components/ui/Button";
+import { Badge } from "../components/ui/Badge";
+import { statusTone } from "../components/ui/statusTone";
+import { EmptyState } from "../components/ui/EmptyState";
+import { EmptyListIllustration } from "../components/ui/illustrations";
+import { useToast } from "../components/ui/toastContext";
+
+const fmt = (d) => new Date(d).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 
 export default function History() {
   const [reservations, setReservations] = useState([]);
   const [payments, setPayments] = useState([]);
+  const toast = useToast();
   const token = localStorage.getItem("token");
 
   useEffect(() => {
@@ -23,57 +36,78 @@ export default function History() {
         setPayments(res2.data);
       } catch (err) {
         console.error("Failed to fetch history", err);
+        toast.error("Couldn't load your history.");
       }
     };
     fetchHistory();
-  }, [token]);
+  }, [token]); // eslint-disable-line react-hooks/exhaustive-deps -- toast is stable
 
   return (
-    <div className="p-6">
-      <h2 className="text-2xl font-bold mb-4">Reservation History</h2>
+    <Page narrow>
+      <PageHeader title="History" description="Your reservations and payments." />
+
+      <SectionTitle>Reservations</SectionTitle>
       {reservations.length === 0 ? (
-        <p>No reservations found.</p>
+        <Card padded={false} className="mb-8">
+          <EmptyState
+            illustration={EmptyListIllustration}
+            title="No reservations found."
+            message="Your bookings will show up here once you reserve a spot."
+            action={
+              <Button as={Link} to="/reserve" size="sm">
+                Reserve a spot
+              </Button>
+            }
+          />
+        </Card>
       ) : (
-        <ul className="mb-8">
-          {reservations.map((res) => (
-            <li key={res._id} className="mb-3 p-3 border rounded">
-              <p>
-                <strong>Spot:</strong> {res.spotId?.spotNumber} |{" "}
-                <strong>Status:</strong> {res.status}
-              </p>
-              <p>
-                <strong>From:</strong>{" "}
-                {new Date(res.startTime).toLocaleString()} <strong>To:</strong>{" "}
-                {new Date(res.endTime).toLocaleString()}
-              </p>
-            </li>
-          ))}
-        </ul>
+        <Card padded={false} className="mb-8">
+          <ul className="divide-y divide-line">
+            {reservations.map((res) => (
+              <li key={res._id} className="flex items-center gap-3 px-4 py-3.5">
+                <IconTile icon={ParkingSquare} />
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold text-ink">Spot {res.spotId?.spotNumber}</p>
+                  <p className="truncate text-xs text-muted">
+                    {fmt(res.startTime)} – {fmt(res.endTime)}
+                  </p>
+                </div>
+                <Badge tone={statusTone(res.status)}>{res.status}</Badge>
+              </li>
+            ))}
+          </ul>
+        </Card>
       )}
 
-      <h2 className="text-2xl font-bold mb-4">Payment History</h2>
+      <SectionTitle>Payments</SectionTitle>
       {payments.length === 0 ? (
-        <p>No payments found.</p>
+        <Card padded={false}>
+          <EmptyState
+            illustration={EmptyListIllustration}
+            title="No payments found."
+            message="Payments for your reservations will appear here."
+          />
+        </Card>
       ) : (
-        <ul>
-          {payments.map((p) => (
-            <div key={p._id} className="border-b py-2">
-              <div>
-                <strong>Amount:</strong> ${p.amount}
-              </div>
-              <div>
-                <strong>Method:</strong> {p.paymentMethod}
-              </div>
-              <div>
-                <strong>Status:</strong> {p.status}
-              </div>
-              <div>
-                <strong>Date:</strong> {new Date(p.timestamp).toLocaleString()}
-              </div>
-            </div>
-          ))}
-        </ul>
+        <Card padded={false}>
+          <ul className="divide-y divide-line">
+            {payments.map((p) => (
+              <li key={p._id} className="flex items-center gap-3 px-4 py-3.5">
+                <IconTile icon={Receipt} tone="neutral" />
+                <div className="min-w-0 flex-1">
+                  <p className="tabular font-semibold text-ink">${p.amount}</p>
+                  <p className="truncate text-xs text-muted">
+                    <span className="capitalize">{p.paymentMethod}</span>
+                    {" · "}
+                    {fmt(p.timestamp)}
+                  </p>
+                </div>
+                <Badge tone={statusTone(p.status)}>{p.status}</Badge>
+              </li>
+            ))}
+          </ul>
+        </Card>
       )}
-    </div>
+    </Page>
   );
 }
