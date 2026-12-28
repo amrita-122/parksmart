@@ -130,6 +130,28 @@ describe("discovery panel", () => {
     expect(selectedCard()).toHaveTextContent("Lot A · Spot 2");
   });
 
+  it("stops trusting a spot whose sensor goes silent, and recovers when it returns", async () => {
+    renderMaps();
+    await loaded();
+    const lotA = screen.getByText("Lot A").closest("li");
+
+    act(() =>
+      socketHandlers["spot:updated"]({ ...SPOTS[0], sensorSilent: true, sensorLastSeen: "2026-01-01T12:00:00Z" })
+    );
+    expect(lotA).toHaveTextContent("1of 2 free");
+    expect(lotA).toHaveTextContent("1 no signal");
+    const card = selectedCard();
+    expect(within(card).getByText("No signal")).toBeInTheDocument();
+    expect(within(card).getByRole("alert")).toHaveTextContent("sensor stopped responding");
+    expect(within(card).getByRole("alert")).not.toHaveTextContent("just taken");
+    expect(within(card).getByRole("button", { name: "Unavailable" })).toBeDisabled();
+    expect(screen.getByTitle("Spot 1, no signal, selected")).toBeInTheDocument();
+
+    act(() => socketHandlers["spot:updated"]({ ...SPOTS[0], sensorSilent: false }));
+    expect(lotA).toHaveTextContent("2of 2 free");
+    expect(within(selectedCard()).getByRole("button", { name: "Reserve" })).toBeEnabled();
+  });
+
   it("updates counts, the selected card and Reserve in real time from socket events", async () => {
     renderMaps();
     await loaded();

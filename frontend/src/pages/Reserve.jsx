@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import axios from "axios";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { API_URL } from "../config";
+import { isFree } from "../lib/lots";
 import { PRICE_PER_HOUR } from "../constants";
 import { Page, PageHeader } from "../components/ui/Page";
 import { Card } from "../components/ui/Card";
@@ -26,7 +27,7 @@ export default function Reserve() {
         const res = await axios.get(`${API_URL}/api/parking/all`, {
           headers: { Authorization: `Bearer ${token}` },
         });
-        const free = res.data.filter((s) => s.isAvailable);
+        const free = res.data.filter(isFree);
         setSpots(free);
         // A spot picked on the map may have been taken since: don't leave it selected.
         const wanted = searchParams.get("spotId");

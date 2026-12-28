@@ -1,8 +1,11 @@
-import { CalendarCheck, Navigation, Tag, TriangleAlert, X } from "lucide-react";
+import { CalendarCheck, Navigation, Tag, TriangleAlert, WifiOff, X } from "lucide-react";
 import { Button } from "../ui/Button";
 import { Badge } from "../ui/Badge";
 import { formatDistance } from "../../lib/geo";
+import { STATE_LABEL, spotState } from "../../lib/lots";
 import { formatRate } from "../../constants";
+
+const fmtTime = (d) => new Date(d).toLocaleTimeString([], { timeStyle: "medium" });
 
 function Metric({ icon, children }) {
   const Icon = icon;
@@ -17,7 +20,15 @@ function Metric({ icon, children }) {
 // Essentials for the chosen spot plus the two obvious actions. The spot comes from live data, so
 // availability changes show up here immediately. Navigate is a plain link: nothing opens until it is tapped.
 export function SelectedSpotCard({ spot, distance, mapsUrl, hasAlternative, justTaken, onReserve, onPickAnother, onClose }) {
-  const available = spot.isAvailable;
+  const state = spotState(spot);
+  const available = state === "available";
+  const silent = state === "silent";
+  let problem = justTaken ? "This spot was just taken." : "This spot is occupied.";
+  if (silent) {
+    problem = "This spot's sensor stopped responding, so we can't tell if it's free.";
+    if (spot.sensorLastSeen) problem += ` Last heard from at ${fmtTime(spot.sensorLastSeen)}.`;
+  }
+  const AlertIcon = silent ? WifiOff : TriangleAlert;
   const label = `Lot ${spot.lotNumber}, Spot ${spot.spotNumber}`;
 
   return (
@@ -38,7 +49,7 @@ export function SelectedSpotCard({ spot, distance, mapsUrl, hasAlternative, just
       </div>
 
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-ink-2">
-        <Badge tone={available ? "success" : "neutral"}>{available ? "Available" : "Occupied"}</Badge>
+        <Badge tone={available ? "success" : "neutral"}>{STATE_LABEL[state]}</Badge>
         {distance != null ? <Metric icon={Navigation}>{formatDistance(distance)} away</Metric> : null}
         <Metric icon={Tag}>{formatRate()}</Metric>
       </div>
@@ -46,11 +57,13 @@ export function SelectedSpotCard({ spot, distance, mapsUrl, hasAlternative, just
       {!available ? (
         <div
           role="alert"
-          className="mt-3 flex items-start gap-2.5 rounded-xl bg-warning-tint px-3 py-2.5 text-sm text-warning-text"
+          className={`mt-3 flex items-start gap-2.5 rounded-xl px-3 py-2.5 text-sm ${
+            silent ? "bg-field text-ink-2" : "bg-warning-tint text-warning-text"
+          }`}
         >
-          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <AlertIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <div className="min-w-0 flex-1">
-            <p className="font-medium">{justTaken ? "This spot was just taken." : "This spot is occupied."}</p>
+            <p className="font-medium">{problem}</p>
             {hasAlternative ? (
               <button type="button" onClick={onPickAnother} className="mt-0.5 min-h-8 font-semibold underline">
                 Pick another spot in this lot

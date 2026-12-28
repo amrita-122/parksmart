@@ -3,6 +3,7 @@ const http = require("http");
 const connectDb = require("./config/db");
 const { init } = require("./socket");
 const app = require("./app");
+const { startSensorWatch } = require("./utils/sensorHealth");
 
 // Fail at startup, not on the first login, if the signing secret is missing.
 if (!process.env.JWT_SECRET) {
@@ -16,6 +17,7 @@ if (!process.env.DEVICE_API_KEY) {
 const httpServer = http.createServer(app);
 init(httpServer);
 connectDb();
+startSensorWatch();
 
 httpServer.listen(process.env.PORT, () =>
   console.log("Server running on", process.env.PORT)

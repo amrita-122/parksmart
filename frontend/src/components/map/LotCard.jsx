@@ -4,21 +4,23 @@ import { IconTile } from "../ui/Card";
 import { Badge } from "../ui/Badge";
 import { formatDistance } from "../../lib/geo";
 import { googleMapsDirectionsUrl } from "../../lib/externalMaps";
+import { STATE_LABEL, spotState } from "../../lib/lots";
 import { formatRate } from "../../constants";
 
 function SpotButton({ spot, selected, onSelect }) {
-  const taken = !spot.isAvailable;
+  const state = spotState(spot);
   let style = "border-line bg-white text-ink hover:border-brand hover:text-brand-text";
   if (selected) style = "border-brand bg-brand text-white";
-  else if (taken) style = "border-transparent bg-field text-faint line-through";
+  else if (state === "silent") style = "border-dashed border-faint bg-field text-muted";
+  else if (state === "occupied") style = "border-transparent bg-field text-faint line-through";
 
   return (
     <button
       type="button"
       onClick={() => onSelect(spot)}
-      disabled={taken && !selected}
+      disabled={state !== "available" && !selected}
       aria-pressed={selected}
-      aria-label={`Spot ${spot.spotNumber}, ${taken ? "occupied" : "available"}`}
+      aria-label={`Spot ${spot.spotNumber}, ${STATE_LABEL[state].toLowerCase()}`}
       className={`tabular h-11 rounded-xl border text-sm font-semibold transition-colors disabled:cursor-not-allowed ${style}`}
     >
       {spot.spotNumber}
@@ -68,6 +70,7 @@ export function LotCard({
             {lot.distance != null ? `${formatDistance(lot.distance)} away · ` : ""}
             {formatRate()}
             {best ? ` · nearest free: spot ${best.spotNumber}` : ""}
+            {lot.silent ? ` · ${lot.silent} no signal` : ""}
           </span>
         </span>
         <span className="shrink-0 text-right">
