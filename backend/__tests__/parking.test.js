@@ -284,6 +284,74 @@ describe("POST /api/parking/update-status", () => {
   });
 });
 
+describe("POST /api/parking/heartbeat", () => {
+  const beat = (body, key = "test-device-key") =>
+    request(app).post("/api/parking/heartbeat").set("x-device-key", key).send(body);
+
+  beforeEach(() => mockEmit.mockClear());
+
+  it("rejects a wrong device key and a missing spot number", async () => {
+    expect((await beat({ spotNumber: "11" }, "wrong-key")).status).toBe(401);
+    expect((await beat({})).status).toBe(400);
+  });
+
+  it("records the time without broadcasting while the sensor is healthy", async () => {
+    ParkingSpot.findOneAndUpdate = jest.fn().mockResolvedValue(null);
+    ParkingSpot.updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
+
+    expect((await beat({ spotNumber: "11" })).status).toBe(200);
+    expect(ParkingSpot.updateOne).toHaveBeenCalledWith(
+      { spotNumber: "11" },
+      { sensorLastSeen: expect.any(Date), sensorMonitored: true, sensorSilent: false }
+    );
+    expect(mockEmit).not.toHaveBeenCalled();
+  });
+
+  it("broadcasts when a silent sensor comes back", async () => {
+    const spot = { _id: "s1", spotNumber: "11", sensorSilent: false };
+    ParkingSpot.findOneAndUpdate = jest.fn().mockResolvedValue(spot);
+
+    const res = await beat({ spotNumber: "11" });
+    expect(res.body.recovered).toBe(true);
+    expect(mockEmit).toHaveBeenCalledWith("spot:updated", spot);
+  });
+
+  it("returns 404 for an unknown spot", async () => {
+    ParkingSpot.findOneAndUpdate = jest.fn().mockResolvedValue(null);
+    ParkingSpot.updateOne = jest.fn().mockResolvedValue({ matchedCount: 0 });
+    expect((await beat({ spotNumber: "999" })).status).toBe(404);
+  });
+});
+
+describe("markSilentSensors", () => {
+  const { markSilentSensors, SILENT_AFTER_MS } = require("../utils/sensorHealth");
+
+  beforeEach(() => mockEmit.mockClear());
+
+  it("looks only for monitored sensors past the limit, and broadcasts each one", async () => {
+    const now = Date.now();
+    const silent = { _id: "s1", sensorSilent: true };
+    ParkingSpot.find = jest.fn().mockResolvedValue([{ _id: "s1" }]);
+    ParkingSpot.findOneAndUpdate = jest.fn().mockResolvedValue(silent);
+
+    await markSilentSensors(now);
+
+    expect(ParkingSpot.find).toHaveBeenCalledWith({
+      sensorMonitored: true,
+      sensorSilent: { $ne: true },
+      sensorLastSeen: { $lt: new Date(now - SILENT_AFTER_MS) },
+    });
+    expect(mockEmit).toHaveBeenCalledWith("spot:updated", silent);
+  });
+
+  it("stays quiet when a heartbeat arrives between the check and the write", async () => {
+    ParkingSpot.find = jest.fn().mockResolvedValue([{ _id: "s1" }]);
+    ParkingSpot.findOneAndUpdate = jest.fn().mockResolvedValue(null);
+    await markSilentSensors();
+    expect(mockEmit).not.toHaveBeenCalled();
+  });
+});
+
 describe("POST /api/parking/checkin and /checkout ownership", () => {
   const reservation = (userId, status) => ({
     _id: "r1",
@@ -516,7 +584,7 @@ describe("POST /api/parking/reserve", () => {
 
     expect(res.status).toBe(201);
     expect(ParkingSpot.findOneAndUpdate).toHaveBeenCalledWith(
-      { _id: SPOT_ID, isAvailable: true },
+      { _id: SPOT_ID, isAvailable: true, sensorSilent: { $ne: true } },
       { isAvailable: false, reservedBy: "user123" },
       { new: true }
     );

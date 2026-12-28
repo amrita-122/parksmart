@@ -1,15 +1,16 @@
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { AdvancedMarker, Pin, useMap } from "@vis.gl/react-google-maps";
-import { Check, X } from "lucide-react";
+import { Check, WifiOff, X } from "lucide-react";
 import { COLORS } from "../../theme";
 import { clusterLots } from "../../lib/cluster";
+import { STATE_LABEL, isFree, spotState } from "../../lib/lots";
 
 const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 const FIT_PADDING = { top: 72, right: 48, bottom: 48, left: 48 };
 
 /* ── Markers ─────────────────────────────────────────────────
    Status is never color alone: free lots say "P 3", full lots say "Full" with an X, and free spots
-   carry a check while occupied ones carry an X. Fills are dark enough for white text (4.5:1+). */
+   carry a check, occupied ones an X, and ones whose sensor went quiet a grey "no signal" icon. Fills are dark enough for white text (4.5:1+). */
 
 function LotPin({ lot, selected }) {
   const open = lot.free > 0;
@@ -27,6 +28,11 @@ function LotPin({ lot, selected }) {
         <>
           <span aria-hidden="true">P</span>
           <span>{lot.free}</span>
+        </>
+      ) : lot.silent > 0 ? (
+        <>
+          <WifiOff className="h-3.5 w-3.5" strokeWidth={3} aria-hidden="true" />
+          <span>No signal</span>
         </>
       ) : (
         <>
@@ -48,6 +54,17 @@ function ClusterPin({ count, free }) {
 }
 
 function SpotPin({ spot, selected }) {
+  if (spotState(spot) === "silent") {
+    return (
+      <div
+        className={`flex items-center justify-center rounded-full border-white bg-muted text-white ${
+          selected ? "h-11 w-11 border-[3px] shadow-float ring-4 ring-muted/30" : "h-8 w-8 border-2 shadow-md"
+        }`}
+      >
+        <WifiOff className={selected ? "h-5 w-5" : "h-4 w-4"} strokeWidth={2.5} aria-hidden="true" />
+      </div>
+    );
+  }
   if (selected) {
     return (
       <div className="flex h-11 w-11 items-center justify-center rounded-full border-[3px] border-white bg-brand-text text-white shadow-float ring-4 ring-brand/30">
@@ -75,7 +92,8 @@ function UserDot() {
   );
 }
 
-const lotTitle = (lot) => `Lot ${lot.lotNumber}: ${lot.free} of ${lot.total} spots free`;
+const lotTitle = (lot) =>
+  `Lot ${lot.lotNumber}: ${lot.free} of ${lot.total} spots free${lot.silent ? `, ${lot.silent} no signal` : ""}`;
 
 // Re-renders only when lots, zoom or selection change, never on unrelated state.
 const LotMarkers = memo(function LotMarkers({ lots, focusedLotId, zoom, onSelectLot, onOpenCluster }) {
@@ -122,12 +140,12 @@ const LotMarkers = memo(function LotMarkers({ lots, focusedLotId, zoom, onSelect
 const SpotMarkers = memo(function SpotMarkers({ spots, selectedSpotId, onSelectSpot }) {
   return spots.map((spot) => {
     const selected = spot._id === selectedSpotId;
-    const selectable = spot.isAvailable || selected;
+    const selectable = isFree(spot) || selected;
     return (
       <AdvancedMarker
         key={spot._id}
         position={{ lat: spot.lat, lng: spot.lng }}
-        title={`Spot ${spot.spotNumber}, ${spot.isAvailable ? "available" : "occupied"}${selected ? ", selected" : ""}`}
+        title={`Spot ${spot.spotNumber}, ${STATE_LABEL[spotState(spot)].toLowerCase()}${selected ? ", selected" : ""}`}
         zIndex={selected ? 50 : 40}
         clickable={selectable}
         onClick={selectable ? () => onSelectSpot(spot) : undefined}

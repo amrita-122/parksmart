@@ -7,6 +7,7 @@ import {
 import { CalendarCheck, CircleParking, DollarSign, Plus, Trash2, TrendingUp } from "lucide-react";
 
 import { API_URL } from "../config";
+import { STATE_LABEL, isFree, spotState } from "../lib/lots";
 import { CHART_COLORS, COLORS } from "../theme";
 import { Page, PageHeader, SectionTitle } from "../components/ui/Page";
 import { Card } from "../components/ui/Card";
@@ -100,7 +101,7 @@ export default function AdminDashboard() {
 
   // --- Analytics computations ---
 
-  const availableCount = useMemo(() => spots.filter((s) => s.isAvailable).length, [spots]);
+  const availableCount = useMemo(() => spots.filter(isFree).length, [spots]);
 
   // Occupancy: available vs occupied
   const occupancyData = useMemo(() => [
@@ -147,7 +148,7 @@ export default function AdminDashboard() {
     {
       key: "status",
       header: "Status",
-      render: (s) => <Badge tone={s.isAvailable ? "success" : "neutral"}>{s.isAvailable ? "Available" : "Occupied"}</Badge>,
+      render: (s) => <Badge tone={isFree(s) ? "success" : "neutral"}>{STATE_LABEL[spotState(s)]}</Badge>,
     },
     { key: "reservedBy", header: "Reserved by", render: (s) => s.reservedBy ?? "–" },
     { key: "lat", header: "Lat", className: "tabular", render: (s) => s.lat.toFixed(5) },

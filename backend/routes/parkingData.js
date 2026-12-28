@@ -108,7 +108,7 @@ router.post("/reserve", authenticate, async (req, res) => {
 
     // Claim the spot with one conditional write so only one request can win.
     const claimedSpot = await ParkingSpot.findOneAndUpdate(
-      { _id: spotId, isAvailable: true },
+      { _id: spotId, isAvailable: true, sensorSilent: { $ne: true } },
       { isAvailable: false, reservedBy: userId },
       { new: true }
     );
@@ -264,7 +264,7 @@ router.get("/nearest", authenticate, async (req, res) => {
   const { lat, lng } = req.query;
   if (!lat || !lng) return res.status(400).json({ message: "Missing coordinates" });
 
-  const spots = await ParkingSpot.find({ isAvailable: true });
+  const spots = await ParkingSpot.find({ isAvailable: true, sensorSilent: { $ne: true } });
   if (!spots.length) return res.status(404).json({ message: "No spots available" });
 
   const userLat = parseFloat(lat);
@@ -303,6 +303,9 @@ router.post("/update-status", requireDeviceKey, async (req, res) => {
   }
 
   try {
+    // Recorded even when the report itself ends up ignored below.
+    await ParkingSpot.updateOne({ spotNumber }, { sensorLastSeen: new Date() });
+
     const existing = await ParkingSpot.findOne({ spotNumber });
     if (existing) {
       if (isAvailable) {
@@ -343,6 +346,31 @@ router.post("/update-status", requireDeviceKey, async (req, res) => {
     res.json({ success: true, updated: spot });
   } catch (error) {
     res.status(500).json({ message: "Update failed", error: error.message });
+  }
+});
+
+// "I'm still here" from a sensor. Says nothing about whether a car is parked.
+router.post("/heartbeat", requireDeviceKey, async (req, res) => {
+  const { spotNumber } = req.body;
+  if (!isString(spotNumber)) {
+    return res.status(400).json({ message: "Invalid data" });
+  }
+
+  try {
+    const seen = { sensorLastSeen: new Date(), sensorMonitored: true, sensorSilent: false };
+
+    // Browsers only need to hear about it when a silent sensor comes back.
+    const recovered = await ParkingSpot.findOneAndUpdate({ spotNumber, sensorSilent: true }, seen, { new: true });
+    if (recovered) {
+      getIO().emit("spot:updated", recovered);
+      return res.json({ success: true, recovered: true });
+    }
+
+    const result = await ParkingSpot.updateOne({ spotNumber }, seen);
+    if (!result.matchedCount) return res.status(404).json({ message: "Spot not found" });
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ message: "Heartbeat failed", error: error.message });
   }
 });
 
