@@ -14,7 +14,7 @@ import { useMediaQuery } from "../hooks/useMediaQuery";
 import { useParkingSpots } from "../hooks/useParkingSpots";
 import { googleMapsDirectionsUrl } from "../lib/externalMaps";
 import { haversine } from "../lib/geo";
-import { distanceFrom, filterLots, groupByLot, sortLots } from "../lib/lots";
+import { STATE_LABEL, distanceFrom, filterLots, groupByLot, isFree, sortLots, spotState } from "../lib/lots";
 
 const API_KEY = import.meta.env.VITE_MAPS_API;
 const DEFAULT_CENTER = { lat: 49.0239, lng: -122.2847 };
@@ -99,7 +99,7 @@ export const Maps = ({ nearestSpot, userLocation, locationStatus, onRequestLocat
     () => (nearestSpot ? spots.find((s) => s._id === nearestSpot._id) || null : null),
     [spots, nearestSpot]
   );
-  const closestLotId = nearestLive?.isAvailable ? nearestLive.lotNumber : null;
+  const closestLotId = nearestLive && isFree(nearestLive) ? nearestLive.lotNumber : null;
 
   const destination = useMemo(
     () => (selectedSpot ? { lat: selectedSpot.lat, lng: selectedSpot.lng } : null),
@@ -110,7 +110,7 @@ export const Maps = ({ nearestSpot, userLocation, locationStatus, onRequestLocat
   const alternatives = useMemo(() => {
     if (!selectedSpot) return [];
     return (focusedLot?.spots || allLots.find((l) => l.id === selectedSpot.lotNumber)?.spots || []).filter(
-      (s) => s.isAvailable && s._id !== selectedSpot._id
+      (s) => isFree(s) && s._id !== selectedSpot._id
     );
   }, [selectedSpot, focusedLot, allLots]);
 
@@ -134,7 +134,7 @@ export const Maps = ({ nearestSpot, userLocation, locationStatus, onRequestLocat
       return;
     }
 
-    const open = spots.filter((s) => s.isAvailable);
+    const open = spots.filter(isFree);
     const points = (open.length ? open : spots).map((s) => ({ lat: s.lat, lng: s.lng }));
     if (userLocation && points.some((p) => haversine(userLocation, p) <= INCLUDE_USER_WITHIN_M)) points.push(userLocation);
     if (points.length) setFit({ points, id: Date.now() });
@@ -149,10 +149,10 @@ export const Maps = ({ nearestSpot, userLocation, locationStatus, onRequestLocat
   }, [status, selectedSpotId, selectedSpot]);
 
   // Notice when the selected spot flips from free to taken while the user is looking at it.
-  const lastSeen = useRef({ id: null, available: null });
+  const lastSeen = useRef({ id: null, available: null, silent: null });
   useEffect(() => {
     if (!selectedSpot) {
-      lastSeen.current = { id: null, available: null };
+      lastSeen.current = { id: null, available: null, silent: null };
       return;
     }
     const prev = lastSeen.current;
@@ -160,7 +160,15 @@ export const Maps = ({ nearestSpot, userLocation, locationStatus, onRequestLocat
       setTakenSpotId(selectedSpot._id);
       setAnnouncement(`Spot ${selectedSpot.spotNumber} in lot ${selectedSpot.lotNumber} was just taken.`);
     }
-    lastSeen.current = { id: selectedSpot._id, available: selectedSpot.isAvailable };
+    const silent = !!selectedSpot.sensorSilent;
+    if (prev.id === selectedSpot._id && prev.silent !== silent) {
+      setAnnouncement(
+        silent
+          ? `No signal from the sensor on spot ${selectedSpot.spotNumber} in lot ${selectedSpot.lotNumber}.`
+          : `The sensor on spot ${selectedSpot.spotNumber} is back. ${STATE_LABEL[spotState(selectedSpot)]}.`
+      );
+    }
+    lastSeen.current = { id: selectedSpot._id, available: selectedSpot.isAvailable, silent };
   }, [selectedSpot]);
 
   const focusOn = useCallback((point, zoom) => setFocus({ lat: point.lat, lng: point.lng, zoom, id: Date.now() }), []);
@@ -175,7 +183,7 @@ export const Maps = ({ nearestSpot, userLocation, locationStatus, onRequestLocat
       setPanelOpen(true);
       setSnap("peek");
       setAnnouncement(
-        `Selected lot ${spot.lotNumber}, spot ${spot.spotNumber}. ${spot.isAvailable ? "Available" : "Occupied"}.`
+        `Selected lot ${spot.lotNumber}, spot ${spot.spotNumber}. ${STATE_LABEL[spotState(spot)]}.`
       );
       if (move) focusOn(spot);
     },
@@ -201,7 +209,7 @@ export const Maps = ({ nearestSpot, userLocation, locationStatus, onRequestLocat
       setSelectedSpotId(null);
       setFocusedLotId(lot.id);
       setExpandedLotId(lot.id);
-      setAnnouncement(`Lot ${lot.lotNumber} is full.`);
+      setAnnouncement(lot.silent ? `Lot ${lot.lotNumber} has no spots known to be free.` : `Lot ${lot.lotNumber} is full.`);
       focusOn(lot);
     },
     [applySelection, focusOn]
@@ -214,7 +222,7 @@ export const Maps = ({ nearestSpot, userLocation, locationStatus, onRequestLocat
   useEffect(() => {
     if (!nearestLive || autoSelected.current || status !== "ready") return;
     autoSelected.current = true;
-    if (!selectedSpotId && nearestLive.isAvailable) applySelection(nearestLive, { move: false });
+    if (!selectedSpotId && isFree(nearestLive)) applySelection(nearestLive, { move: false });
   }, [nearestLive, status, selectedSpotId, applySelection]);
 
   const handlePlaceSelect = useCallback((p) => setPlace(p), []);
@@ -244,7 +252,7 @@ export const Maps = ({ nearestSpot, userLocation, locationStatus, onRequestLocat
 
   /* ── Reserve ── */
   const handleReserveSpot = (spot) => {
-    if (!spot?.isAvailable) {
+    if (!spot || !isFree(spot)) {
       toast.error("That spot is no longer available.");
       return;
     }

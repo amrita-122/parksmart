@@ -2,6 +2,15 @@ import { haversine } from "./geo";
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
+// What we can honestly say about a spot. When its sensor has gone quiet, `isAvailable` is only the
+// last thing it said, so the spot counts as neither free nor occupied.
+export function spotState(spot) {
+  if (spot.sensorSilent) return "silent";
+  return spot.isAvailable ? "available" : "occupied";
+}
+export const isFree = (spot) => spotState(spot) === "available";
+export const STATE_LABEL = { available: "Available", occupied: "Occupied", silent: "No signal" };
+
 export const distanceFrom = (origin, point) => (origin ? haversine(origin, point) : null);
 
 // Groups individual spots into lots. Lot coordinates are the average of its real spot coordinates.
@@ -16,7 +25,7 @@ export function groupByLot(spots, origin) {
   return [...byLot.entries()]
     .map(([lotNumber, lotSpots]) => {
       const sorted = [...lotSpots].sort((a, b) => collator.compare(a.spotNumber, b.spotNumber));
-      const free = sorted.filter((s) => s.isAvailable);
+      const free = sorted.filter(isFree);
       const lat = sorted.reduce((sum, s) => sum + s.lat, 0) / sorted.length;
       const lng = sorted.reduce((sum, s) => sum + s.lng, 0) / sorted.length;
 
@@ -31,6 +40,7 @@ export function groupByLot(spots, origin) {
         spots: sorted,
         total: sorted.length,
         free: free.length,
+        silent: sorted.filter((s) => spotState(s) === "silent").length,
         lat,
         lng,
         distance: distanceFrom(origin, { lat, lng }),

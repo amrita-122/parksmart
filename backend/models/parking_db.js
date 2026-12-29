@@ -32,6 +32,21 @@ const ParkingSpotSchema = new mongoose.Schema({
     lng: {
         type: Number,
         required: true
+    },
+    // When the sensor last sent anything (a status or a heartbeat).
+    sensorLastSeen: {
+        type: Date,
+        default: null
+    },
+    // True once the sensor has sent a heartbeat; only then does silence mean a fault.
+    sensorMonitored: {
+        type: Boolean,
+        default: false
+    },
+    // True while a monitored sensor has gone quiet, so isAvailable can't be trusted.
+    sensorSilent: {
+        type: Boolean,
+        default: false
     }
 
 });
